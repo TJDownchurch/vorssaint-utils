@@ -769,6 +769,18 @@ enum MetricsFeatureTests {
         ) == nil, "A18 Pro remains unavailable when no CPU sensor answers")
         suite.expect(TemperatureSensorSelector.platform(brandString: "Generic CPU") == .generic,
                "other processors keep the generic CPU sensor path")
+        suite.expect(TemperatureSensorSelector.platform(brandString: "Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz") == .intel,
+               "Intel brand strings select the Intel sensor map")
+        suite.expect(TemperatureSensorSelector.isCPUTemperatureKey("TC0P", platform: .intel)
+                && !TemperatureSensorSelector.isCPUTemperatureKey("Tp0P", platform: .intel)
+                && TemperatureSensorSelector.isGPUTemperatureKey("TG0P", platform: .intel)
+                && !TemperatureSensorSelector.isGPUTemperatureKey("TG0P", platform: .appleM1Family)
+                && TemperatureSensorSelector.isMonitoredTemperatureKey("TB0T", platform: .intel),
+               "Intel discovery reads TC/TG sensors, not the Tp power supply keys")
+        suite.expectClose(TemperatureSensorSelector.displayedCPUTemperature(
+            readings: [("TC0P", 48.0), ("TC1C", 61.0), ("TC2C", 64.0), ("TCSA", 70.0)],
+            platform: .intel
+        ) ?? -1, 64.0, "Intel uses the hottest core or die sensor")
         suite.expect(TemperatureSensorSelector.isCPUTemperatureKey("Tf4E", platform: .appleM3Family)
                 && !TemperatureSensorSelector.isCPUTemperatureKey("Tf4E", platform: .appleM4Family)
                 && TemperatureSensorSelector.isCPUTemperatureKey("Tp01", platform: .appleM4Family),

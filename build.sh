@@ -32,8 +32,16 @@ DEV=0
 INSTALL=0
 TEST=0
 TEST_ARGS=()
+# CPU architecture: arm64 (Apple Silicon) or x86_64 (Intel). Defaults to this
+# Mac's native one, even under Rosetta; override with --arch=… or VORSSAINT_ARCH.
+if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == "1" ]]; then
+    ARCH="${VORSSAINT_ARCH:-arm64}"
+else
+    ARCH="${VORSSAINT_ARCH:-x86_64}"
+fi
 for arg in "$@"; do
     case "$arg" in
+        --arch=*)  ARCH="${arg#*=}" ;;
         --dev)     DEV=1 ;;
         --install) INSTALL=1 ;;
         --test)    TEST=1 ;;
@@ -41,6 +49,10 @@ for arg in "$@"; do
         --list-tests) TEST=1; TEST_ARGS+=(--list) ;;
     esac
 done
+case "$ARCH" in
+    arm64|x86_64) ;;
+    *) echo "✗ unsupported architecture '$ARCH' (use arm64 or x86_64)" >&2; exit 1 ;;
+esac
 
 if (( DEV )); then
     APP_NAME="Vorssaint (Developer)"
@@ -62,7 +74,7 @@ FAN_HELPER_ID="$APP_BUNDLE_ID.fan-control"
 # Sources/NowPlayingAdapter. Staged under Contents/Frameworks, signed on its own.
 NOW_PLAYING_ADAPTER_ID="$APP_BUNDLE_ID.now-playing"
 NOW_PLAYING_ADAPTER="libVorssaintNowPlaying.dylib"
-TARGET="arm64-apple-macosx14.0"
+TARGET="$ARCH-apple-macosx14.0"
 ENTITLEMENTS="Resources/Vorssaint.entitlements"
 LEGACY_IDENTITY="Vorssaint Utils Signing"
 
@@ -226,8 +238,8 @@ VM_STATISTICS_COMPAT_FLAGS=(-I Sources/VMStatisticsCompat)
 HID_EVENT_SYSTEM_FLAGS=(-I Sources/HIDEventSystem)
 CORE_AUDIO_TAP_FLAGS=(-I Sources/CoreAudioTapCompat)
 GIF_CODEC_FLAGS=(-I Sources/RecorderGIFCodec)
-GIF_CODEC_OBJECTS=(build/objects/recorder-gif-codec/RecorderGIFCodec.o
-                   build/objects/recorder-gif-codec/cgif_raw.o)
+GIF_CODEC_OBJECTS=(build/objects/$ARCH/recorder-gif-codec/RecorderGIFCodec.o
+                   build/objects/$ARCH/recorder-gif-codec/cgif_raw.o)
 if [[ "$SDK" == "$PINNED_SDK" ]]; then
     # Swift 6.4 can read the SDK 26 interfaces when given their compiler version.
     SDK_COMPAT_FLAGS=(-Xfrontend -interface-compiler-version -Xfrontend 6.3.2)
@@ -266,7 +278,7 @@ discard_test_preferences() {
 
 # Standalone automated tests: pure contracts plus isolated disk, subprocess,
 # keyboard-data and media fixtures. No application windows or device capture.
-mkdir -p build/objects/recorder-gif-codec
+mkdir -p build/objects/$ARCH/recorder-gif-codec
 xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/RecorderGIFCodec.c -o "$GIF_CODEC_OBJECTS[1]"
 xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
@@ -274,7 +286,7 @@ xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
 
 if (( TEST )); then
     python3 Tests/generate_sources.py
-    TEST_OBJECT_DIR="build/objects/tests"
+    TEST_OBJECT_DIR="build/objects/$ARCH/tests"
     mkdir -p "$TEST_OBJECT_DIR"
     TEST_SOURCES=(
         Sources/Vorssaint/Services/Media/MediaSupport.swift
@@ -670,7 +682,7 @@ if (( ! DEV )); then
     # changed since, and a fresh checkout has none.
     find build -mindepth 1 -maxdepth 1 ! -name objects -exec rm -rf {} + 2>/dev/null || true
 fi
-APP_OBJECT_DIR="build/objects/$EXECUTABLE"
+APP_OBJECT_DIR="build/objects/$ARCH/$EXECUTABLE"
 mkdir -p build "$APP_OBJECT_DIR"
 APP_OUTPUT_FILE_MAP="$APP_OBJECT_DIR/output-file-map.json"
 write_swift_output_file_map "$APP_OUTPUT_FILE_MAP" "$APP_OBJECT_DIR" "${APP_SOURCES[@]}"

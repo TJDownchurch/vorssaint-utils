@@ -13,6 +13,7 @@ enum CPUTemperaturePlatform: Equatable {
     case appleM4MaxFamily
     case appleM5Family
     case unmappedAppleSilicon
+    case intel
     case generic
 }
 
@@ -75,8 +76,18 @@ enum TemperatureSensorSelector {
         "Tp0m", "Tp0p", "Tp0u", "Tp0y",
     ]
 
+    // Intel Macs name CPU sensors TC* (TC0D/TC0E/TC0F die, TC<n>C per core,
+    // TCXC PECI) and GPU sensors TG*. Their Tp* keys are the power supply.
+    private static let intelCPUDieKeys: Set<String> = ["TC0D", "TC0E", "TC0F", "TCXC"]
+
+    private static func isIntelCPUCoreKey(_ key: String) -> Bool {
+        intelCPUDieKeys.contains(key)
+            || key.range(of: "^TC[0-9]C$", options: .regularExpression) != nil
+    }
+
     static func platform(brandString: String?) -> CPUTemperaturePlatform {
         let brand = brandString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if brand.hasPrefix("Intel") { return .intel }
         // Preserve the established Tp/Te reading path for this supported chip
         // until a verified per-core map is available.
         if brand == "Apple A18 Pro" { return .generic }
@@ -92,7 +103,11 @@ enum TemperatureSensorSelector {
 
     static func currentPlatform() -> CPUTemperaturePlatform {
         guard let brand = sysctlString("machdep.cpu.brand_string") else {
+            #if arch(x86_64)
+            return .intel
+            #else
             return .unmappedAppleSilicon
+            #endif
         }
         let identified = platform(brandString: brand)
         guard brand.trimmingCharacters(in: .whitespacesAndNewlines) == "Apple M4 Max" else {
@@ -154,7 +169,7 @@ enum TemperatureSensorSelector {
     static func hasCPUCoreSet(platform: CPUTemperaturePlatform) -> Bool {
         switch platform {
         case .appleM1Family, .appleM2Family, .appleM3Family, .appleM4Family,
-             .appleM4ProFamily, .appleM4MaxFamily, .appleM5Family:
+             .appleM4ProFamily, .appleM4MaxFamily, .appleM5Family, .intel:
             return true
         case .unmappedAppleSilicon, .generic: return false
         }
@@ -174,6 +189,8 @@ enum TemperatureSensorSelector {
             return appleM4ProMaxCPUCoreKeys.contains(key)
         case .appleM5Family:
             return appleM5CPUCoreKeys.contains(key)
+        case .intel:
+            return isIntelCPUCoreKey(key)
         case .unmappedAppleSilicon, .generic:
             return false
         }
@@ -181,8 +198,21 @@ enum TemperatureSensorSelector {
 
     static func isCPUTemperatureKey(_ key: String,
                                     platform: CPUTemperaturePlatform) -> Bool {
+        if platform == .intel { return key.hasPrefix("TC") }
         if key.hasPrefix("Tp") || key.hasPrefix("Te") { return true }
         return platform == .appleM3Family && key.hasPrefix("Tf")
+    }
+
+    static func isGPUTemperatureKey(_ key: String, platform: CPUTemperaturePlatform) -> Bool {
+        if platform == .intel { return key.hasPrefix("TG") }
+        return key.hasPrefix("Tg")
+    }
+
+    /// Every key the monitor reads for CPU, GPU or battery on this platform.
+    static func isMonitoredTemperatureKey(_ key: String, platform: CPUTemperaturePlatform) -> Bool {
+        isCPUTemperatureKey(key, platform: platform)
+            || isGPUTemperatureKey(key, platform: platform)
+            || key.range(of: "^TB[0-9]T$", options: .regularExpression) != nil
     }
 
     static func stabilizedTemperature(_ reading: Double?,
