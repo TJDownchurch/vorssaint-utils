@@ -1,0 +1,36 @@
+name: Intel DMG
+
+# Builds an ad-hoc signed x86_64 DMG and attaches it to the run as an artifact.
+on:
+  push:
+    branches: [intel-port]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    name: Build Intel DMG
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: ./build.sh --arch=x86_64
+
+      - name: Verify architecture
+        run: lipo -archs build/Vorssaint | grep -qx x86_64
+
+      - name: Package DMG
+        run: ./Tools/make-dmg.sh
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: Vorssaint-Intel-dmg
+          path: dist/*.dmg
+          if-no-files-found: error
